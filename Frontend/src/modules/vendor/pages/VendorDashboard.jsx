@@ -10,6 +10,8 @@ import VendorPendingApproval from '../components/VendorPendingApproval';
 // Advertisement Banner Images
 import ProfileCompletionTracker from '../components/ProfileCompletionTracker';
 import DailyBrief from '../components/DailyBrief';
+import EnquiriesBookingsPanel from '../components/EnquiriesBookingsPanel';
+import BookingCalendarCard from '../components/BookingCalendarCard';
 
 const VendorDashboard = () => {
   const navigate = useNavigate();
@@ -138,9 +140,9 @@ const VendorDashboard = () => {
       to: "/vendor/profile" 
     },
     { 
-      label: "Leads", 
+      label: "Enquiries", 
       value: stats.inquiries, 
-      sub: "Inquiries",
+      sub: "Received",
       icon: "envelope", 
       bgColor: "bg-amber-50",
       borderColor: "border-amber-100",
@@ -176,7 +178,7 @@ const VendorDashboard = () => {
     { label: "Add Service", icon: "plus", circleBg: "#7C3AED", bg: "bg-purple-50", to: "/vendor/services" },
     { label: "Update Availability", icon: "calendar", circleBg: "#10B981", bg: "bg-emerald-50", to: "/vendor/calendar" },
     { label: "Upload Portfolio", icon: "image", circleBg: "#F59E0B", bg: "bg-amber-50", to: "/vendor/portfolio" },
-    { label: "View Leads", icon: "users", circleBg: "#3B82F6", bg: "bg-blue-50", to: "/vendor/inquiries" },
+    { label: "View Enquiries", icon: "users", circleBg: "#3B82F6", bg: "bg-blue-50", to: "/vendor/inquiries" },
     { label: "Create Quotation", icon: "checkList", circleBg: "#8B5CF6", bg: "bg-violet-50", to: "/vendor/quotes" },
     { label: "Chat with Customers", icon: "chat", circleBg: "#EC4899", bg: "bg-pink-50", to: "/vendor/chat" },
     { label: "Request Payment", icon: "money", circleBg: "#06B6D4", bg: "bg-cyan-50", to: "/vendor/earnings" },
@@ -487,7 +489,13 @@ const VendorDashboard = () => {
         }
       `}</style>
       
-      {canSeeBrief && <DailyBrief />}
+      {canSeeBrief && (
+        <>
+          <EnquiriesBookingsPanel bookings={vendorState.bookings || []} />
+          <BookingCalendarCard bookings={vendorState.bookings || []} />
+          <DailyBrief />
+        </>
+      )}
 
       {/* Advertisement carousel (admin uploads) */}
       {activeBanners.length > 0 && (
@@ -580,7 +588,7 @@ const VendorDashboard = () => {
             { label: "ADD\nSERVICE", icon: "plus", circleBg: "#7C3AED", bg: "bg-purple-50", to: "/vendor/services" },
             { label: "UPDATE\nAVAIL", icon: "calendar", circleBg: "#10B981", bg: "bg-emerald-50", to: "/vendor/calendar" },
             { label: "UPLOAD\nPORTFOLIO", icon: "image", circleBg: "#F59E0B", bg: "bg-amber-50", to: "/vendor/portfolio" },
-            { label: "VIEW\nLEADS", icon: "users", circleBg: "#3B82F6", bg: "bg-blue-50", to: "/vendor/inquiries" },
+            { label: "VIEW\nENQUIRIES", icon: "users", circleBg: "#3B82F6", bg: "bg-blue-50", to: "/vendor/leads" },
             { label: "CREATE\nQUOTE", icon: "checkList", circleBg: "#8B5CF6", bg: "bg-violet-50", to: "/vendor/quotes" },
             { label: "CHAT\nCUSTOMERS", icon: "chat", circleBg: "#EC4899", bg: "bg-pink-50", to: "/vendor/chat" },
           ].map((act, i) => (

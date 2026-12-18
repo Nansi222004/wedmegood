@@ -15,6 +15,8 @@ const VendorServices = lazy(() => import('./pages/VendorServices'));
 const VendorPricing = lazy(() => import('./pages/VendorPricing'));
 const VendorPortfolio = lazy(() => import('./pages/VendorPortfolio'));
 const VendorLeads = lazy(() => import('./pages/VendorLeads'));
+const VendorFollowUps = lazy(() => import('./pages/VendorFollowUps'));
+const VendorPendingPurchases = lazy(() => import('./pages/VendorPendingPurchases'));
 const VendorQuotes = lazy(() => import('./pages/VendorQuotes'));
 const VendorBookings = lazy(() => import('./pages/VendorBookings'));
 const VendorCalendar = lazy(() => import('./pages/VendorCalendar'));
@@ -81,10 +83,28 @@ const VendorRoutes = () => {
           <Route 
             path="leads" 
             element={
-              <VendorOperationalGuard moduleName="Inquiries & Leads">
+              <VendorOperationalGuard moduleName="Enquiries">
                 <VendorLeads />
               </VendorOperationalGuard>
             } 
+          />
+          {/* Older links to the enquiries page */}
+          <Route path="inquiries" element={<Navigate to="/vendor/leads" replace />} />
+          <Route
+            path="follow-ups"
+            element={
+              <VendorOperationalGuard moduleName="Customer Follow-up">
+                <VendorFollowUps />
+              </VendorOperationalGuard>
+            }
+          />
+          <Route
+            path="pending-purchases"
+            element={
+              <VendorOperationalGuard moduleName="Pending Purchases">
+                <VendorPendingPurchases />
+              </VendorOperationalGuard>
+            }
           />
           <Route 
             path="quotes" 

@@ -67,6 +67,12 @@ const QuotationModal = ({
     ? `${user.name || 'Utsavo user'} · ${user.phone || user.email || ''} · Utsavo · Do not share`
     : null;
 
+  // Read receipt for the vendor
+  const openedId = protectedView ? quote?._id : null;
+  useEffect(() => {
+    if (openedId) userApi.markQuoteOpened(openedId).catch(() => {});
+  }, [openedId]);
+
   // Lock background scroll, pause Lenis, and listen for Escape key
   useEffect(() => {
     const handleKeyDown = (e) => {

@@ -301,6 +301,11 @@ const startServer = async () => {
   const workforce = require('./services/workforce.service');
   workforce.setSocketServer(io);
   workforce.startWorkforceJob();
+  // Customer reminders (scheduled by vendors and automatic), and customer IDs for bookings
+  // confirmed before those existed
+  require('./services/followUp.service').startFollowUpJob();
+  require('./services/customerId.service').backfillCustomerIds()
+    .catch(err => console.error('Customer ID backfill failed:', err.message));
 
   httpServer.listen(PORT, () => {
     console.log(`🚀 Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);

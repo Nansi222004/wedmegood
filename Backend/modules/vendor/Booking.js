@@ -13,6 +13,14 @@ const bookingSchema = new mongoose.Schema({
     customerName: {
         type: String
     },
+    // Event date plus a running number (20261110-C001). Created once the booking is confirmed.
+    customerId: {
+        type: String
+    },
+    confirmedAt: {
+        type: Date,
+        default: null
+    },
     leadId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Lead'
@@ -178,6 +186,16 @@ const bookingSchema = new mongoose.Schema({
 bookingSchema.index({ userId: 1, createdAt: -1 });
 bookingSchema.index({ vendorId: 1, eventDate: 1, status: 1 });
 bookingSchema.index({ vendorId: 1, createdAt: -1 });
+
+bookingSchema.index({ customerId: 1 }, { unique: true, sparse: true });
+
+// However a booking gets confirmed, it receives its customer ID at that moment
+bookingSchema.pre('save', async function () {
+    const { CONFIRMED_STATUSES, nextCustomerId } = require('../../services/customerId.service');
+    if (!CONFIRMED_STATUSES.includes(this.status)) return;
+    if (!this.customerId) this.customerId = await nextCustomerId(this.eventDate);
+    if (!this.confirmedAt && this.isModified('status')) this.confirmedAt = new Date();
+});
 
 module.exports = mongoose.models.Booking || mongoose.model('Booking', bookingSchema);
 

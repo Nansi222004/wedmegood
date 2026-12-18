@@ -23,7 +23,8 @@ const navItems = [
   { label: 'Services', to: '/vendor/services', icon: 'store' },
   { label: 'Pricing', to: '/vendor/pricing', icon: 'money' },
   { label: 'Portfolio', to: '/vendor/portfolio', icon: 'image' },
-  { label: 'Inquiries', to: '/vendor/leads', icon: 'mail', badge: 5 },
+  { label: 'Enquiries', to: '/vendor/leads', icon: 'mail' },
+  { label: 'Customer Follow-up', to: '/vendor/follow-ups', icon: 'bell' },
   { label: 'Service Area', to: '/vendor/lead-settings', icon: 'location' },
   { label: 'Quotes', to: '/vendor/quotes', icon: 'book' },
   { label: 'Bookings', to: '/vendor/bookings', icon: 'calendar' },
@@ -89,7 +90,7 @@ const VendorSidebar = ({ onClose, counts = {} }) => {
   }, []);
 
   const dynamicNavItems = navItems.map(item => {
-    if (item.label === 'Inquiries') return { ...item, badge: counts.leads || 0 };
+    if (item.label === 'Enquiries') return { ...item, badge: counts.leads || 0 };
     if (item.label === 'Chat') return { ...item, badge: counts.chat || 0 };
     return item;
   });

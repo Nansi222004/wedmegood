@@ -139,6 +139,20 @@ router.put('/lead-settings', protectVendor, leadOffers.updateLeadSettings);
 router.post('/leads/:id/report', protectVendor, requireSubscription, requireVendorApproval, leadOffers.reportLead);
 router.get('/leads/:id/photos/:photoId', protectVendor, requireSubscription, requireVendorApproval, leadOffers.getLeadPhoto);
 
+// Enquiries & bookings: each enquiry with its stage, requirement form, call and follow-ups
+const enquiries = require('./enquiries.controller');
+const operational = [protectVendor, requireSubscription, requireVendorApproval];
+router.get('/enquiries', operational, enquiries.listEnquiries);
+router.get('/enquiries/:id/requirement', operational, enquiries.getRequirement);
+router.get('/enquiries/:id/history', operational, enquiries.getHistory);
+router.post('/enquiries/:id/call', operational, enquiries.callCustomer);
+router.post('/enquiries/:id/remind', operational, enquiries.remindNow);
+router.post('/enquiries/:id/follow-ups', operational, enquiries.scheduleFollowUp);
+router.delete('/enquiries/:id/follow-ups/:followUpId', operational, enquiries.cancelFollowUp);
+router.put('/enquiries/:id/auto-follow-up', operational, enquiries.setAutoFollowUp);
+router.get('/pending-purchases', operational, enquiries.getPendingPurchases);
+router.get('/weather', operational, enquiries.getWeather);
+
 // Complaints about the vendor: their side of the story and appeals (available even without a subscription)
 const vendorComplaints = require('./complaint.controller');
 router.get('/complaints', protectVendor, vendorComplaints.listComplaints);

@@ -79,6 +79,39 @@ exports.getUnreadNotificationCount = async (req, res) => {
   }
 };
 
+// @desc    Messages from vendors that have not appeared as a pop-up yet (last 7 days)
+// @route   GET /api/user/notifications/popups
+// @access  Private (User)
+exports.getPopups = async (req, res, next) => {
+  try {
+    const data = await UserNotification.find({
+      userId: req.user._id,
+      popup: true,
+      isRead: false,
+      poppedAt: null,
+      createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) }
+    }).select('title message type link createdAt').sort({ createdAt: -1 }).limit(5).lean();
+    res.status(200).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    The pop-up appeared on the customer's screen, so it is not shown again
+// @route   PUT /api/user/notifications/:id/popped
+// @access  Private (User)
+exports.markPopped = async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid notification ID' });
+    }
+    await UserNotification.updateOne({ _id: req.params.id, userId: req.user._id, poppedAt: null }, { $set: { poppedAt: new Date() } });
+    res.status(200).json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Mark single notification as read
 // @route   PUT /api/user/notifications/:id/read
 // @access  Private (User)

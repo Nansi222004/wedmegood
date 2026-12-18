@@ -6,7 +6,7 @@ const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001/ap
 // (new leads/bookings/quotes, chat, notifications, earnings) is always fetched live.
 const apiFetch = createCachedFetch({
     ttlMs: 15000,
-    neverCache: /\/(leads|lead-offers|lead-insights|lead-settings|complaints|customer-reports|todos|money|bookings|quotes|notifications|conversations|messages|earnings|transactions|withdrawals|stats|support)(\/|\?|$)/
+    neverCache: /\/(enquiries|pending-purchases|leads|lead-offers|lead-insights|lead-settings|complaints|customer-reports|todos|money|bookings|quotes|notifications|conversations|messages|earnings|transactions|withdrawals|stats|support)(\/|\?|$)/
 });
 
 export const vendorApi = {
@@ -253,6 +253,74 @@ export const vendorApi = {
         return response.json();
     },
 
+    // Enquiries with their stage, and the customer follow-up
+    getEnquiries: async (search, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries${search ? `?q=${encodeURIComponent(search)}` : ''}`, { headers: { 'Authorization': `Bearer ${token}` } });
+        return response.json();
+    },
+
+    getEnquiryRequirement: async (id, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries/${id}/requirement`, { headers: { 'Authorization': `Bearer ${token}` } });
+        return response.json();
+    },
+
+    getEnquiryHistory: async (id, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries/${id}/history`, { headers: { 'Authorization': `Bearer ${token}` } });
+        return response.json();
+    },
+
+    callEnquiry: async (id, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries/${id}/call`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }
+        });
+        return response.json();
+    },
+
+    remindEnquiry: async (id, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries/${id}/remind`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }
+        });
+        return response.json();
+    },
+
+    scheduleFollowUp: async (id, slot, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries/${id}/follow-ups`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify(slot)
+        });
+        return response.json();
+    },
+
+    cancelFollowUp: async (id, followUpId, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries/${id}/follow-ups/${followUpId}`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }
+        });
+        return response.json();
+    },
+
+    setAutoFollowUp: async (id, enabled, token) => {
+        const response = await apiFetch(`${BASE_URL}/enquiries/${id}/auto-follow-up`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify({ enabled })
+        });
+        return response.json();
+    },
+
+    getPendingPurchases: async (token) => {
+        const response = await apiFetch(`${BASE_URL}/pending-purchases`, { headers: { 'Authorization': `Bearer ${token}` } });
+        return response.json();
+    },
+
+    getWeatherToday: async (token) => {
+        const response = await apiFetch(`${BASE_URL}/weather`, { headers: { 'Authorization': `Bearer ${token}` } });
+        return response.json();
+    },
+
     updateLeadStatus: async (id, payload, token) => {
         const bodyData = typeof payload === 'object' ? payload : { status: payload };
         const response = await apiFetch(`${BASE_URL}/leads/${id}`, {
@@ -274,14 +342,15 @@ export const vendorApi = {
         return response.json();
     },
 
-    updateBookingStatus: async (id, status, token) => {
+    // Cancelling a booking needs a reason
+    updateBookingStatus: async (id, status, token, reason) => {
         const response = await apiFetch(`${BASE_URL}/bookings/${id}/status`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${token}`
             },
-            body: JSON.stringify({ status })
+            body: JSON.stringify({ status, reason })
         });
         return response.json();
     },

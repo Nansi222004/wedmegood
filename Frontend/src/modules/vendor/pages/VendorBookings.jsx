@@ -1,18 +1,66 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import Icon from '../../../components/ui/Icon';
 import { useVendorState } from '../useVendorState';
 import { vendorApi } from '../vendorApi';
 import { CustomerReportForm } from '../components/CustomerConduct';
+import { FilterButton, RangeSelect, SearchBox, StatCard } from '../enquiries/controls';
+import { CancelBookingSheet, CustomerId, RequirementDetails } from '../enquiries/sheets';
+import { BOOKING_VIEWS, STAT_VIEWS, balanceOf, bookingView, daysFromToday, fmtDate, inBookingView, inRange, inr } from '../enquiries/helpers';
+
+const BookingToast = ({ text }) => (
+  <div role="status" className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] max-w-[90vw] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-[12.5px] shadow-xl">{text}</div>
+);
+
+/** One booking in the list: date, ID, event, venue, state and amount */
+const BookingRow = ({ booking: b, onOpen }) => {
+  const view = bookingView(b);
+  const label = { today: "Today's Work", upcoming: 'Upcoming', completed: b.status === 'Completed' ? 'Completed' : 'Mark completed', cancelled: 'Cancelled', advance: 'Advance pending' }[view];
+  const balance = balanceOf(b);
+  const d = new Date(b.eventDate);
+  return (
+    <button type="button" onClick={onOpen} className="w-full text-left bg-white rounded-2xl border border-slate-200 shadow-sm p-3 flex items-center gap-3 cursor-pointer active:scale-[0.99] transition-transform">
+      <span className="shrink-0 w-12 rounded-xl text-white text-center py-1.5" style={{ background: BOOKING_VIEWS[view]?.color }}>
+        <span className="block text-[11px] leading-tight">{d.toLocaleDateString('en-IN', { month: 'short' })}</span>
+        <span className="block text-[19px] font-semibold leading-tight">{d.getDate()}</span>
+        <span className="block text-[11px] leading-tight">{d.toLocaleDateString('en-IN', { weekday: 'short' })}</span>
+      </span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-[11.5px] text-slate-600">{b.customerId || 'Not confirmed yet'}</span>
+        <span className="block text-[14px] font-semibold text-slate-900 leading-snug">{b.eventType || 'Event'}: {b.customerName}</span>
+        <span className="block text-[12px] text-slate-600 truncate">{b.location}</span>
+        {view === 'cancelled' && b.cancellationReason && <span className="block text-[12px] text-rose-800">Reason: {b.cancellationReason}</span>}
+        {view === 'completed' && balance > 0 && <span className="block text-[12px] font-semibold text-rose-700">Payment pending: {inr(balance)}</span>}
+      </span>
+      <span className="shrink-0 text-right">
+        <span className="inline-block rounded-lg px-2 py-0.5 text-[11px] font-semibold border" style={{ color: BOOKING_VIEWS[view]?.color, borderColor: 'currentColor' }}>{label}</span>
+        <span className="block text-[13.5px] font-semibold text-slate-900 mt-1">{inr(b.totalPrice)}</span>
+      </span>
+      <Icon name="chevronRight" size="sm" className="shrink-0 text-[#8E0F43]" />
+    </button>
+  );
+};
 
 const VendorBookings = () => {
   const { refreshData } = useVendorState();
+  const [params, setParams] = useSearchParams();
+  const view = BOOKING_VIEWS[params.get('view')] ? params.get('view') : 'total';
+  const setView = (v) => setParams(v === 'total' ? {} : { view: v });
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [openMenu, setOpenMenu] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [selectedBooking, setSelectedBooking] = useState(null);
+  const [sort, setSort] = useState('near');
+  const [range, setRange] = useState('all');
+  const [unpaidOnly, setUnpaidOnly] = useState(false);
+  const [purchases, setPurchases] = useState([]);
+  const [cancelling, setCancelling] = useState(null);
+  const paymentRef = useRef(null);
+  // The open booking lives in the address, so links from enquiries and the calendar can open it
+  const openId = params.get('booking');
+  const selectedBooking = useMemo(() => bookings.find(b => b._id === openId) || null, [bookings, openId]);
+  const openBooking = (b) => setParams(view === 'total' ? { booking: b._id } : { view, booking: b._id });
+  const closeBooking = () => setView(view);
   const [behaviourBooking, setBehaviourBooking] = useState(null);
   const [toast, setToast] = useState(null);
   // Payments are made outside the app; the vendor records them on the booking
@@ -22,7 +70,7 @@ const VendorBookings = () => {
   const [savingPayment, setSavingPayment] = useState(false);
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2500);
+    setTimeout(() => setToast(null), 4000);
   };
 
   const handleDownloadInvoice = (booking) => {
@@ -235,6 +283,7 @@ const VendorBookings = () => {
 
   useEffect(() => {
     fetchBookings();
+    vendorApi.getPendingPurchases(localStorage.getItem('vendorToken')).then(r => { if (r.success) setPurchases(r.data); }).catch(() => {});
   }, []);
 
   // Opening another booking resets the amount editor
@@ -257,16 +306,11 @@ const VendorBookings = () => {
   }, [selectedBooking]);
 
   const handleStatusUpdate = async (bookingId, newStatus) => {
-    if (newStatus === 'Cancelled' && !window.confirm('Cancel this booking? The customer will be notified.')) {
-      return;
-    }
     try {
       const token = localStorage.getItem('vendorToken');
       const res = await vendorApi.updateBookingStatus(bookingId, newStatus, token);
       if (res.success) {
-        setBookings(prev => prev.map(b => b._id === bookingId ? { ...b, status: res.data.status } : b));
-        setSelectedBooking(prev => prev && prev._id === bookingId ? { ...prev, status: res.data.status } : prev);
-        setOpenMenu(null);
+        setBookings(prev => prev.map(b => b._id === bookingId ? { ...b, status: res.data.status, customerId: res.data.customerId } : b));
         showToast(`Booking marked ${res.data.status}`);
         refreshData();
       } else {
@@ -292,7 +336,6 @@ const VendorBookings = () => {
       customerEmail: b.customerEmail
     });
     setBookings(prev => prev.map(b => (b._id === updated._id ? merge(b) : b)));
-    setSelectedBooking(prev => (prev && prev._id === updated._id ? merge(prev) : prev));
   };
 
   const handleSaveFinalAmount = async (bookingId) => {
@@ -330,7 +373,8 @@ const VendorBookings = () => {
       if (res.success) {
         applyBookingUpdate(res.data);
         setPaymentForm(prev => ({ ...prev, amount: '', note: '' }));
-        showToast('Payment recorded');
+        showToast(res.message || 'Payment recorded');
+        refreshData();
       } else {
         showToast(res.message || 'Could not record the payment');
       }
@@ -359,24 +403,25 @@ const VendorBookings = () => {
     }
   };
 
-  const filteredBookings = useMemo(() => {
-    return bookings.filter(b => {
-      const matchesSearch = (b.customerName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (b._id || '').toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesStatus = statusFilter === 'All' ||
-        (statusFilter === 'Confirmed' ? (b.status === 'Confirmed' || b.status === 'Accepted') : b.status === statusFilter);
-      return matchesSearch && matchesStatus;
-    });
-  }, [bookings, searchQuery, statusFilter]);
-
-  const stats = useMemo(() => {
-    return {
-      total: bookings.length,
-      pending: bookings.filter(b => b.status === 'Pending').length,
-      confirmed: bookings.filter(b => b.status === 'Confirmed' || b.status === 'Accepted').length,
-      revenue: bookings.reduce((acc, b) => acc + (b.totalPrice || b.totalAmount || 0), 0)
-    };
-  }, [bookings]);
+  const inPeriod = useMemo(() => bookings.filter(b => inRange(b.eventDate, range)), [bookings, range]);
+  const shown = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const number = /^[\d\s+()-]+$/.test(q) ? q.replace(/\D/g, '') : '';
+    const byDate = (a, b) => new Date(a.eventDate) - new Date(b.eventDate);
+    return inPeriod
+      .filter(b => inBookingView(b, view))
+      .filter(b => !unpaidOnly || balanceOf(b) > 0)
+      .filter(b => !q
+        || [b.customerId, b.customerName, b.location, b.eventType].some(v => String(v || '').toLowerCase().includes(q))
+        || (number.length >= 3 && String(b.customerPhone || '').replace(/\D/g, '').includes(number)))
+      .sort((a, b) => {
+        if (sort === 'oldest') return byDate(a, b);
+        if (sort === 'latest') return byDate(b, a);
+        // Coming events first, the next one on top; past ones after, the latest on top
+        const past = [a, b].map(x => daysFromToday(x.eventDate) < 0);
+        return past[0] !== past[1] ? (past[0] ? 1 : -1) : past[0] ? byDate(b, a) : byDate(a, b);
+      });
+  }, [inPeriod, view, searchQuery, unpaidOnly, sort]);
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -423,6 +468,8 @@ const VendorBookings = () => {
     const guests = booking.guestCount ? `${booking.guestCount} Guests` : 'Guest count pending';
     const servicesList = Array.isArray(booking.services) && booking.services.length > 0 ? booking.services : ['Wedding Services'];
     const paymentsList = Array.isArray(booking.payments) ? booking.payments : [];
+    const advanceDue = Math.max(0, (Number(booking.advancePaymentRequired) || 0) - paidAmount);
+    const quoteItems = booking.quoteId?.items || [];
 
     const paymentPercentage = totalAmount > 0 ? Math.min(100, Math.round((paidAmount / totalAmount) * 100)) : 0;
 
@@ -483,15 +530,13 @@ const VendorBookings = () => {
           {/* Back button header row */}
           <div className="flex items-center justify-between pt-3 pb-1 px-1">
             <button
-              onClick={() => setSelectedBooking(null)}
+              onClick={closeBooking}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-[11px] font-medium text-[#6D3BFF] hover:text-indigo-800 transition-all active:scale-95 shadow-3xs font-luxury-sans"
             >
               <Icon name="arrowLeft" size="xs" className="w-3.5 h-3.5" /> Back to Bookings
             </button>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-medium text-slate-400 uppercase tracking-widest">
-                ID: {booking._id?.slice(-8).toUpperCase() || 'BOOKING'}
-              </span>
+              <CustomerId value={booking.customerId} />
             </div>
           </div>
 
@@ -653,7 +698,7 @@ const VendorBookings = () => {
             <div className="luxury-card p-4 font-luxury-sans flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold text-slate-600 mr-auto">
                 {booking.status === 'Pending'
-                  ? `Confirm the booking once the customer's advance reaches you.${booking.advanceDueBy ? ` If it is not confirmed by ${new Date(booking.advanceDueBy).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}, the booking lapses and you share a new quotation.` : ''}`
+                  ? `${advanceDue > 0 ? `Waiting for the advance of ${inr(advanceDue)}. The booking is confirmed as soon as you record it.` : 'Confirm the booking to create the customer ID.'}${booking.advanceDueBy ? ` If it is not confirmed by ${new Date(booking.advanceDueBy).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}, the booking lapses and you share a new quotation.` : ''}`
                   : 'Update the booking as the event progresses.'}
                 {booking.cancellationAllowed === false && (
                   <span className="block mt-0.5 text-amber-700">No cancellation for this booking: if the customer cancels, the full amount stays payable.</span>
@@ -661,10 +706,14 @@ const VendorBookings = () => {
               </span>
               {booking.status === 'Pending' && (
                 <button
-                  onClick={() => handleStatusUpdate(booking._id, 'Confirmed')}
+                  onClick={() => {
+                    if (advanceDue === 0) { handleStatusUpdate(booking._id, 'Confirmed'); return; }
+                    setPaymentForm(prev => ({ ...prev, amount: String(advanceDue), note: 'Advance received' }));
+                    paymentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
                   className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold active:scale-95 transition-all"
                 >
-                  Confirm Booking
+                  {advanceDue > 0 ? 'Record advance' : 'Confirm Booking'}
                 </button>
               )}
               {booking.status === 'Confirmed' && (
@@ -684,7 +733,7 @@ const VendorBookings = () => {
                 </button>
               )}
               <button
-                onClick={() => handleStatusUpdate(booking._id, 'Cancelled')}
+                onClick={() => setCancelling(booking)}
                 className="px-3.5 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-[11px] font-semibold active:scale-95 transition-all"
               >
                 Cancel
@@ -712,9 +761,36 @@ const VendorBookings = () => {
             </div>
           )}
 
+          {booking.status === 'Cancelled' && booking.cancellationReason && (
+            <div className="bg-slate-100 border border-slate-200 p-3.5 rounded-2xl text-[12px] text-slate-800 font-luxury-sans">
+              <b>Reason for cancelling:</b> {booking.cancellationReason}{booking.cancelledAt ? ` (${fmtDate(booking.cancelledAt)})` : ''}
+            </div>
+          )}
+
           {booking.status === 'Cancelled' && booking.lateCancellation && (
             <div className="bg-rose-50 border border-rose-200 p-3.5 rounded-2xl text-[12px] text-rose-800 font-luxury-sans">
               The customer cancelled {booking.daysNoticeAtCancellation ?? 0} day(s) before the event, inside the cancellation notice period. As per the cancellation policy, the full amount of ₹{totalAmount.toLocaleString('en-IN')} is payable to you.
+            </div>
+          )}
+
+          {/* Everything the customer asked for, and what was agreed in the quotation */}
+          {booking.leadId && (
+            <div className="luxury-card p-4 sm:p-5 space-y-3 font-luxury-sans">
+              <h3 className="text-[14px] font-semibold text-slate-900">Customer requirements</h3>
+              <RequirementDetails leadId={booking.leadId._id || booking.leadId} />
+              {quoteItems.length > 0 && (
+                <div className="pt-3 border-t border-slate-100">
+                  <p className="text-[12px] font-semibold text-slate-700 mb-1">Agreed in the quotation</p>
+                  <ul className="divide-y divide-slate-100">
+                    {quoteItems.map((i, n) => (
+                      <li key={n} className="py-2 flex justify-between gap-3 text-[13px] text-slate-900">
+                        <span>{i.service}{i.quantity > 1 ? ` × ${i.quantity}` : ''}{i.description && <span className="block text-[12px] text-slate-600">{i.description}</span>}</span>
+                        <span className="shrink-0 font-medium">{inr(i.amount || i.price * (i.quantity || 1))}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
 
@@ -864,7 +940,7 @@ const VendorBookings = () => {
             </div>
 
             {/* Column 2: Record a payment */}
-            <div className="luxury-card p-4 sm:p-5 space-y-3 font-luxury-sans">
+            <div ref={paymentRef} className="luxury-card p-4 sm:p-5 space-y-3 font-luxury-sans">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                 <h3 className="text-[11.5px] font-semibold text-slate-800 uppercase tracking-widest">Record a Payment</h3>
               </div>
@@ -1034,434 +1110,88 @@ const VendorBookings = () => {
             </button>
           </div>
         </div>
+        {toast && <BookingToast text={toast} />}
+        {cancelling && (
+          <CancelBookingSheet
+            booking={cancelling}
+            onClose={() => setCancelling(null)}
+            onCancelled={(b) => {
+              setBookings(prev => prev.map(x => (x._id === b._id ? { ...x, status: b.status, cancelledBy: b.cancelledBy, cancelledAt: b.cancelledAt, cancellationReason: b.cancellationReason, outstandingBalance: 0 } : x)));
+              refreshData();
+            }}
+          />
+        )}
       </div>,
       document.body
     );
   }
 
+  const views = STAT_VIEWS.map(key => ({ key, ...BOOKING_VIEWS[key], count: inPeriod.filter(b => inBookingView(b, key)).length }));
+  const waiting = bookings.filter(b => inBookingView(b, 'advance')).length;
+  const unpaid = inPeriod.filter(b => inBookingView(b, 'completed') && balanceOf(b) > 0).length;
+  const groups = view === 'upcoming'
+    ? [['Tomorrow', shown.filter(b => daysFromToday(b.eventDate) === 1)], ['After tomorrow', shown.filter(b => daysFromToday(b.eventDate) > 1)]].filter(([, list]) => list.length > 0)
+    : [['', shown]];
+
   return (
-    <div className="space-y-3">
-      <style>
-        {`
-          @keyframes flipIn {
-            0% {
-              opacity: 0;
-              transform: perspective(1000px) rotateX(-15deg) translateY(20px) scale(0.98);
-            }
-            100% {
-              opacity: 1;
-              transform: perspective(1000px) rotateX(0deg) translateY(0) scale(1);
-            }
-          }
-          .animate-flip-in {
-            animation: flipIn 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) both;
-          }
-          @keyframes fadeIn {
-            from { opacity: 0; }
-            to { opacity: 1; }
-          }
-          @keyframes slideUp {
-            from {
-              opacity: 0;
-              transform: translateY(30px) scale(0.95);
-            }
-            to {
-              opacity: 1;
-              transform: translateY(0) scale(1);
-            }
-          }
-          @keyframes bounceSubtle {
-            0%, 100% { transform: translateY(0); }
-            50% { transform: translateY(-4px); }
-          }
-          .animate-fade-in {
-            animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-          }
-          .animate-slide-up {
-            animation: slideUp 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-          }
-          .animate-bounce-subtle {
-            animation: bounceSubtle 2s ease-in-out infinite;
-          }
-        `}
-      </style>
-
-      {/* Header & Search Group */}
-      <div className="space-y-1.5 pb-0 animate-flip-in" style={{ animationDelay: '0ms' }}>
-        {/* Simple Clean Header */}
-        <div className="flex items-center justify-between px-1">
-          <div>
-            <h1 className="text-[20px] font-medium text-[#1e293b] tracking-tight leading-tight">Booking</h1>
-            <p className="text-[11px] font-medium text-slate-500">Overseeing {stats.total} Secured Engagements</p>
-          </div>
-          <button
-            onClick={fetchBookings}
-            className="h-8 w-8 rounded-lg bg-white border border-slate-100 text-slate-500 hover:text-indigo-600 transition-all flex items-center justify-center active:scale-95 hover:rotate-180 duration-500 shadow-sm"
-          >
-            <Icon name="clock" size="xs" />
-          </button>
-        </div>
-
-        {/* Search & Filter Bar */}
-        <div className="flex items-center gap-1.5 px-1 overflow-x-auto no-scrollbar">
-          <div className="relative flex-shrink-0">
-            <Icon name="search" size="xs" color="#94a3b8" className="absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-32 sm:w-44 h-8 pl-8 pr-3 bg-white border border-slate-100 rounded-lg text-[11px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-200 transition-all shadow-sm focus:w-40 sm:focus:w-52"
-            />
-          </div>
-          <div className="flex bg-slate-50 p-0.5 rounded-lg border border-slate-100 flex-shrink-0">
-            {['All', 'Pending', 'Confirmed', 'In Progress', 'Completed', 'Cancelled'].map(status => (
-              <button
-                key={status}
-                onClick={() => setStatusFilter(status)}
-                className={`px-3 py-1 rounded-md text-[10px] font-medium whitespace-nowrap transition-all ${statusFilter === status ? 'bg-white text-indigo-600 shadow-sm border border-slate-100 scale-105' : 'text-slate-500 hover:text-slate-700 hover:scale-105'}`}
-              >
-                {status}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Top Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-1">
-        {[
-          {
-            label: 'Booked Volume',
-            value: stats.revenue > 100000 ? `₹${(stats.revenue / 100000).toFixed(1)}L` : `₹${stats.revenue.toLocaleString()}`,
-            trend: 'Total Revenue',
-            color: 'amber',
-            icon: 'money',
-            path: 'M0 25 L15 15 L35 22 L55 10 L75 18 L90 5 L100 10',
-            dots: [[15, 15], [35, 22], [55, 10], [75, 18], [90, 5]],
-            filterTarget: 'All'
-          },
-          {
-            label: 'Active Schedule',
-            value: stats.total,
-            trend: 'All Bookings',
-            color: 'indigo',
-            icon: 'calendar',
-            path: 'M0 20 L20 25 L40 15 L60 20 L80 10 L100 15',
-            dots: [[20, 25], [40, 15], [60, 20], [80, 10]],
-            filterTarget: 'All'
-          },
-          {
-            label: 'Pending Confirm',
-            value: stats.pending,
-            trend: 'Needs Action',
-            color: 'blue',
-            icon: 'clock',
-            path: 'M0 15 L20 10 L40 20 L60 15 L80 25 L100 20',
-            dots: [[20, 10], [40, 20], [60, 15], [80, 25]],
-            filterTarget: 'Pending'
-          },
-          {
-            label: 'Confirmed Events',
-            value: stats.confirmed,
-            trend: 'Secured',
-            color: 'emerald',
-            icon: 'check',
-            path: 'M0 28 L15 22 L35 25 L55 15 L75 20 L90 8 L100 12',
-            dots: [[15, 22], [35, 25], [55, 15], [75, 20], [90, 8]],
-            filterTarget: 'Confirmed'
-          }
-        ].map((item, i) => {
-          const colorStyles = {
-            indigo: {
-              bg: 'bg-indigo-50/50',
-              bgActive: 'bg-indigo-50',
-              border: 'border-none',
-              borderActive: 'border-none',
-              ring: 'shadow-indigo-100/50 shadow-md',
-              iconBg: 'bg-white',
-              text: 'text-indigo-600',
-              trend: 'text-indigo-500'
-            },
-            blue: {
-              bg: 'bg-blue-50/50',
-              bgActive: 'bg-blue-50',
-              border: 'border-none',
-              borderActive: 'border-none',
-              ring: 'shadow-blue-100/50 shadow-md',
-              iconBg: 'bg-white',
-              text: 'text-blue-600',
-              trend: 'text-blue-500'
-            },
-            amber: {
-              bg: 'bg-orange-50/50',
-              bgActive: 'bg-orange-50',
-              border: 'border-none',
-              borderActive: 'border-none',
-              ring: 'shadow-orange-100/50 shadow-md',
-              iconBg: 'bg-white',
-              text: 'text-orange-500',
-              trend: 'text-orange-400'
-            },
-            emerald: {
-              bg: 'bg-emerald-50/50',
-              bgActive: 'bg-emerald-50',
-              border: 'border-none',
-              borderActive: 'border-none',
-              ring: 'shadow-emerald-100/50 shadow-md',
-              iconBg: 'bg-white',
-              text: 'text-emerald-600',
-              trend: 'text-emerald-500'
-            },
-          };
-          const style = colorStyles[item.color];
-          const isActive = statusFilter === item.filterTarget;
-
-          return (
-            <div
-              key={i}
-              onClick={() => setStatusFilter(item.filterTarget)}
-              className={`relative p-2 pb-8 sm:pb-9 rounded-xl cursor-pointer transition-all duration-300 animate-flip-in ${isActive
-                  ? `${style.bgActive} ${style.ring} -translate-y-0.5 scale-[1.01]`
-                  : `${style.bg} hover:shadow-[0_4px_15px_-3px_rgba(0,0,0,0.03)] hover:-translate-y-0.5 hover:scale-[1.01]`
-                } flex flex-col min-h-[78px] sm:min-h-[85px] overflow-hidden`}
-              style={{ animationDelay: `${(i + 1) * 100}ms` }}
-            >
-              {/* Top Row: Icon + Value */}
-              <div className="flex items-center gap-1.5 mb-1.5 relative z-10">
-                <div className={`h-5 w-5 sm:h-6 sm:w-6 rounded-md flex items-center justify-center shadow-sm ${style.iconBg} ${style.text}`}>
-                  <Icon name={item.icon} size="xs" />
-                </div>
-                <span className={`text-[14px] sm:text-[17px] font-medium tracking-tight leading-none ${style.text}`}>{item.value}</span>
-              </div>
-
-              {/* Middle Row: Label + Trend */}
-              <div className="relative z-10 flex-1 flex flex-col justify-start pl-0.5">
-                <p className="text-[9px] sm:text-[11px] font-medium text-slate-800 leading-tight mb-0.5">{item.label}</p>
-                <p className={`text-[8px] sm:text-[9px] font-medium ${style.trend}`}>{item.trend}</p>
-              </div>
-
-              {/* Bottom Sparkline / Wave */}
-              <div className={`absolute bottom-0 left-0 right-0 h-8 sm:h-9 ${style.text} pointer-events-none transition-transform duration-500 group-hover:translate-y-1`}>
-                <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="w-full h-full opacity-80">
-                  <defs>
-                    <linearGradient id={`grad-${i}`} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="currentColor" stopOpacity="0.25" />
-                      <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-                    </linearGradient>
-                  </defs>
-                  {/* Gradient Fill */}
-                  <path d={`${item.path} L100 30 L0 30 Z`} fill={`url(#grad-${i})`} />
-                  {/* Stroke Line */}
-                  <path d={item.path} fill="none" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-                  {/* Dots */}
-                  {item.dots.map((dot, idx) => (
-                    <circle key={idx} cx={dot[0]} cy={dot[1]} r="1.5" fill="currentColor" className="animate-pulse" />
-                  ))}
-                </svg>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Dynamic Booking Grid */}
-      <div className="grid gap-2.5">
-        {filteredBookings.length === 0 ? (
-          <div className="vendor-surface rounded-2xl p-12 text-center bg-slate-50 border border-dashed border-slate-200 animate-flip-in">
-            <div className="h-14 w-14 rounded-full bg-white mx-auto flex items-center justify-center text-slate-200 mb-4 shadow-sm">
-              <Icon name="checkList" size="lg" />
-            </div>
-            <p className="text-sm font-medium text-slate-400 uppercase tracking-widest">No active bookings</p>
-            <p className="text-[11px] font-normal text-slate-300 mt-2 italic">Your event calendar is currently open for new opportunities.</p>
-          </div>
-        ) : (
-          filteredBookings.map((booking, index) => {
-            const status = getStatusColor(booking.status);
-            const d = booking.eventDate ? new Date(booking.eventDate) : null;
-            const month = d ? d.toLocaleString('en-US', { month: 'short' }).toUpperCase() : 'TBD';
-            const dateNum = d ? d.getDate() : '--';
-            const dayStr = d ? d.toLocaleString('en-US', { weekday: 'short' }) : '---';
-            const getInitials = (name) => {
-              if (!name) return 'BK';
-              return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
-            };
-
-            return (
-              <div
-                key={booking._id}
-                onClick={() => setSelectedBooking(booking)}
-                className="rounded-2xl p-3 shadow-[0_2px_12px_-4px_rgba(0,0,0,0.02)] hover:shadow-[0_6px_20px_rgba(109,59,255,0.04)] transition-all duration-300 hover:-translate-y-0.5 animate-flip-in cursor-pointer"
-                style={{
-                  backgroundColor: status.bg,
-                  animationDelay: `${(index + 5) * 80}ms`
-                }}
-              >
-                <div className="flex flex-col gap-2.5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-3 flex-1 min-w-0">
-                      <div className="flex flex-col items-center justify-center w-10 h-11 shrink-0 bg-white/90 rounded-xl shadow-3xs">
-                        <span className="text-[8px] font-medium text-slate-500 tracking-wider uppercase mb-0.5">{month}</span>
-                        <span className="text-[15px] font-medium text-[#1e293b] leading-none mb-0.5">{dateNum}</span>
-                        <span className="text-[8px] font-medium text-slate-400 leading-none">{dayStr}</span>
-                      </div>
-                      <div className="h-10 w-10 rounded-xl bg-pink-50 text-[#db2777] flex items-center justify-center shrink-0 shadow-3xs">
-                        <span className="text-xs font-medium tracking-tight">{getInitials(booking.customerName)}</span>
-                      </div>
-                      <div className="flex-1 min-w-0 font-luxury-sans">
-                        <div className="flex items-center gap-1.5 mb-0.5 flex-wrap leading-none">
-                          <h3 className="text-[13px] font-medium text-[#1e293b] tracking-tight truncate">{booking.customerName}</h3>
-                          <span className="px-2 py-0.5 rounded-full text-[8.5px] font-medium uppercase tracking-wider bg-violet-50 text-[#7C3AED]">
-                            Event
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 text-[10px] font-medium text-slate-500 mb-0.5">
-                          <Icon name="location" size="xs" className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                          <span className="truncate text-slate-500">{booking.location || 'Venue details pending'}</span>
-                        </div>
-                        <div className="text-[9px] text-[#6D3BFF] font-medium uppercase tracking-wider truncate leading-none mt-0.5">
-                          {booking.services?.join(' / ') || 'Standard Photography'}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between sm:justify-end gap-3 border-t border-dashed border-slate-200/30 sm:border-t-0 pt-2 sm:pt-0 shrink-0 font-luxury-sans">
-                      <div className="flex flex-col sm:items-end">
-                        <span className="text-[13px] sm:text-[15px] font-bold text-[#1e293b]">
-                          ₹{(booking.packageTotal || booking.totalPrice || booking.totalAmount || 0).toLocaleString('en-IN')}
-                        </span>
-                        <div className="flex items-center gap-1 text-[8.5px] mt-0.5">
-                          <span className="text-emerald-600 font-semibold">
-                            Paid: ₹{Number(booking.paidAmount || 0).toLocaleString('en-IN')}
-                          </span>
-                          <span className="text-slate-300">·</span>
-                          <span className={(booking.outstandingBalance ?? 0) > 0 ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
-                            Bal: ₹{Number(booking.outstandingBalance !== undefined ? booking.outstandingBalance : Math.max(0, (booking.packageTotal || booking.totalPrice || 0) - (booking.paidAmount || 0))).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[9px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full text-center" style={{ backgroundColor: status.bg === '#F8FAFC' ? '#F1F5F9' : 'rgba(255,255,255,0.7)', color: status.color }}>
-                          {booking.status}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/20">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); setSelectedBooking(booking); }}
-                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[9px] font-medium uppercase tracking-wide text-indigo-600 hover:bg-slate-50 active:scale-95 transition-all shadow-3xs"
-                    >
-                      <Icon name="eye" size="xs" className="w-3.5 h-3.5" /> View
-                    </button>
-                    {booking.customerPhone ? (
-                      <a
-                        href={`tel:${booking.customerPhone}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[9px] font-medium uppercase tracking-wide text-slate-600 hover:bg-slate-50 active:scale-95 transition-all shadow-3xs"
-                      >
-                        <Icon name="phone" size="xs" className="w-3.5 h-3.5" /> Call
-                      </a>
-                    ) : (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); showToast('Customer phone not available'); }}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[9px] font-medium uppercase tracking-wide text-slate-400 hover:bg-slate-50 active:scale-95 transition-all shadow-3xs"
-                      >
-                        <Icon name="phone" size="xs" className="w-3.5 h-3.5 text-slate-300" /> Call
-                      </button>
-                    )}
-                    {booking.customerPhone ? (
-                      <a
-                        href={`https://wa.me/${booking.customerPhone.replace(/[^0-9]/g, '').startsWith('91') ? booking.customerPhone.replace(/[^0-9]/g, '') : '91' + booking.customerPhone.replace(/[^0-9]/g, '')}?text=Hello%20${encodeURIComponent(booking.customerName || 'Customer')},%20this%20is%20regarding%20your%20wedding%20booking.`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[9px] font-medium uppercase tracking-wide text-emerald-600 hover:bg-slate-50 active:scale-95 transition-all shadow-3xs"
-                      >
-                        <Icon name="chat" size="xs" className="w-3.5 h-3.5" /> WhatsApp
-                      </a>
-                    ) : (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); showToast('Customer phone not available'); }}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[9px] font-medium uppercase tracking-wide text-slate-400 hover:bg-slate-50 active:scale-95 transition-all shadow-3xs"
-                      >
-                        <Icon name="chat" size="xs" className="w-3.5 h-3.5 text-slate-300" /> WhatsApp
-                      </button>
-                    )}
-                    {booking.status === 'Pending' && (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleStatusUpdate(booking._id, 'Confirmed'); }}
-                        className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 text-[9px] font-medium uppercase tracking-wide text-white hover:bg-emerald-600 active:scale-95 transition-all shadow-2xs"
-                      >
-                        <Icon name="check" size="xs" className="w-3.5 h-3.5" /> Confirm
-                      </button>
-                    )}
-                    <div className="relative ml-auto">
-                      <button
-                        className="px-1.5 py-0.5 rounded-lg bg-white text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-all flex items-center justify-center h-7 w-7 shadow-3xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setOpenMenu(openMenu === booking._id ? null : booking._id);
-                        }}
-                      >
-                        <Icon name="more" size="xs" />
-                      </button>
-                      {openMenu === booking._id && (
-                        <>
-                          <div className="fixed inset-0 z-[120]" onClick={() => setOpenMenu(null)}></div>
-                          <div className="absolute right-0 bottom-full mb-2 w-48 bg-white rounded-2xl shadow-xl border border-slate-100/50 z-[130] overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-200 p-1.5">
-                            {booking.status === 'Pending' && (
-                              <button
-                                onClick={() => handleStatusUpdate(booking._id, 'Confirmed')}
-                                className="w-full px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider hover:bg-slate-50 text-slate-700 rounded-lg transition-all"
-                              >
-                                Mark as Confirmed
-                              </button>
-                            )}
-                            {booking.status === 'Confirmed' && (
-                              <button
-                                onClick={() => handleStatusUpdate(booking._id, 'In Progress')}
-                                className="w-full px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider hover:bg-slate-50 text-slate-700 rounded-lg transition-all"
-                              >
-                                Mark In Progress
-                              </button>
-                            )}
-                            {(booking.status === 'Confirmed' || booking.status === 'In Progress') && (
-                              <button
-                                onClick={() => handleStatusUpdate(booking._id, 'Completed')}
-                                className="w-full px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider hover:bg-slate-50 text-slate-700 rounded-lg transition-all"
-                              >
-                                Mark Completed
-                              </button>
-                            )}
-                            {booking.status !== 'Cancelled' && booking.status !== 'Completed' ? (
-                              <button
-                                onClick={() => handleStatusUpdate(booking._id, 'Cancelled')}
-                                className="w-full px-3 py-2 text-left text-[10px] font-medium uppercase tracking-wider hover:bg-rose-50 text-rose-600 rounded-lg transition-all mt-1"
-                              >
-                                Cancel Booking
-                              </button>
-                            ) : (
-                              <p className="px-3 py-2 text-[10px] text-slate-400">No actions for a {booking.status.toLowerCase()} booking</p>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })
+    <div className="max-w-4xl mx-auto space-y-4 pb-20">
+      <div>
+        {view !== 'total' && (
+          <button type="button" onClick={() => setView('total')} className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#8E0F43] mb-2 cursor-pointer"><Icon name="chevronLeft" size="xs" /> Total Bookings</button>
         )}
+        <h1 className="text-[22px] font-semibold text-slate-900 leading-tight">{BOOKING_VIEWS[view].title} ({inPeriod.filter(b => inBookingView(b, view)).length})</h1>
+        <p className="text-[12px] text-slate-600">A booking is confirmed once the advance is paid. Tap one to see all its requirements.</p>
       </div>
 
-      {/* View in Detail Modal removed to use high-fidelity portal details */}
-      {toast && (
-        <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-[200] px-4.5 py-2.5 rounded-full bg-slate-900/95 backdrop-blur-md text-white text-[10.5px] font-medium uppercase tracking-widest shadow-xl flex items-center gap-2 animate-fade-in border border-slate-800/50 font-luxury-sans">
-          <span className="h-2 w-2 rounded-full bg-[#6D3BFF] animate-pulse"></span>
-          <span>{toast}</span>
-        </div>
+      <div className="flex flex-wrap items-center justify-between sm:flex-nowrap gap-2">
+        <SearchBox className="basis-full sm:basis-auto sm:flex-1" value={searchQuery} onChange={setSearchQuery} placeholder="Customer ID, name, phone or venue" />
+        <FilterButton
+          active={sort !== 'near' || unpaidOnly}
+          groups={[
+            { label: 'Order', value: sort, onChange: setSort, options: [['near', 'Nearest event first'], ['latest', 'Latest to old'], ['oldest', 'Old to latest']] },
+            { label: 'Payment', value: unpaidOnly ? 'due' : 'all', onChange: (v) => setUnpaidOnly(v === 'due'), options: [['all', 'All'], ['due', 'Payment pending only']] }
+          ]}
+        />
+        <RangeSelect value={range} onChange={setRange} />
+      </div>
+
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+        {views.map(v => (
+          <StatCard key={v.key} label={v.short} sub={v.sub} value={v.count} color={v.color} active={view === v.key} onClick={() => setView(v.key)}
+            alert={v.key === 'completed' ? unpaid : 0} alertLabel="completed events with payment pending" />
+        ))}
+      </div>
+
+      {waiting > 0 && view !== 'advance' && (
+        <button type="button" onClick={() => setView('advance')} className="w-full flex items-center justify-between rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-3 text-left text-[13px] text-amber-900 cursor-pointer">
+          <span><b className="font-semibold">{waiting} accepted quotation{waiting === 1 ? '' : 's'}</b> waiting for the advance</span>
+          <Icon name="chevronRight" size="sm" />
+        </button>
       )}
+      {view === 'completed' && unpaid > 0 && (
+        <p className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-3 text-[13px] text-rose-900"><b className="font-semibold">{unpaid} completed event{unpaid === 1 ? '' : 's'}</b> with payment pending</p>
+      )}
+      {view === 'upcoming' && purchases.length > 0 && (
+        <Link to="/vendor/pending-purchases" className="block rounded-xl bg-white border border-slate-200 shadow-sm px-3.5 py-3">
+          <span className="flex items-center justify-between text-[13px] font-semibold text-slate-900">Stock still to buy for upcoming events <Icon name="chevronRight" size="sm" className="text-[#8E0F43]" /></span>
+          {purchases.slice(0, 3).map(e => (
+            <span key={e.eventId} className="block mt-1 text-[12px] text-slate-700">{fmtDate(e.eventDate)}: {e.purchases.flatMap(p => p.items).map(i => `${i.name} (${i.quantity} ${i.unit || ''})`.replace(' )', ')')).join(', ')}</span>
+          ))}
+        </Link>
+      )}
+
+      {shown.length === 0 ? (
+        <div className="py-14 text-center bg-white rounded-2xl border border-slate-200 px-6">
+          <p className="text-[14px] font-semibold text-slate-800">{view === 'today' ? 'No events today' : 'No bookings here'}</p>
+          <p className="text-[12px] text-slate-600 mt-1">{searchQuery || range !== 'all' || unpaidOnly ? 'Try another search, period or filter.' : 'Bookings appear once the customer has paid the advance.'}</p>
+        </div>
+      ) : groups.map(([heading, list]) => (
+        <div key={heading} className="space-y-2.5">
+          {heading && <h2 className="text-[14px] font-semibold text-slate-900">{heading} ({list.length})</h2>}
+          {list.map(b => <BookingRow key={b._id} booking={b} onOpen={() => openBooking(b)} />)}
+        </div>
+      ))}
+      {toast && <BookingToast text={toast} />}
     </div>
   );
 };

@@ -661,37 +661,44 @@ const sanitizeLeadForVendor = (leadDoc) => {
     return lead;
 };
 
+/**
+ * The vendor's leads as the vendor may see them, newest first. `phone` is the unmasked number for
+ * searching on the server: never put it in a response.
+ */
+const loadLeadsForVendor = async (vendorId) => {
+    const leads = await Lead.find({ vendorId })
+        .populate('userId', 'name email phone city profileImage weddingDate')
+        .sort('-createdAt');
+
+    // Confirmed behaviour reports from other vendors, one batch for all customers on the page
+    const CustomerReport = require('./CustomerReport');
+    const userIds = [...new Set(leads.map(l => String(l.userId?._id || l.userId || '')).filter(Boolean))];
+    const conduct = userIds.length ? await CustomerReport.aggregate([
+        { $match: { userId: { $in: userIds.map(id => new mongoose.Types.ObjectId(id)) }, status: 'Confirmed' } },
+        { $group: { _id: '$userId', reports: { $sum: 1 }, vendors: { $addToSet: '$vendorId' }, issues: { $push: '$issues' } } }
+    ]) : [];
+    const conductByUser = new Map(conduct.map(c => {
+        const counts = {};
+        for (const i of c.issues.flat()) counts[i] = (counts[i] || 0) + 1;
+        const topIssue = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+        return [String(c._id), { reports: c.reports, vendors: c.vendors.length, topIssue }];
+    }));
+
+    return leads.map(l => {
+        const out = sanitizeLeadForVendor(l);
+        const summary = conductByUser.get(String(l.userId?._id || l.userId || ''));
+        return { phone: l.phone, lead: summary ? { ...out, customerConduct: summary } : out };
+    });
+};
+exports.loadLeadsForVendor = loadLeadsForVendor;
+
 // @desc    Get vendor leads (with privacy masking for early stage leads)
 // @route   GET /api/vendor/leads
 // @access  Private
 exports.getLeads = async (req, res, next) => {
     try {
-        const leads = await Lead.find({ vendorId: req.vendor.id })
-            .populate('userId', 'name email phone city profileImage weddingDate')
-            .sort('-createdAt');
-
-        // Confirmed behaviour reports from other vendors, one batch for all customers on the page
-        const CustomerReport = require('./CustomerReport');
-        const userIds = [...new Set(leads.map(l => String(l.userId?._id || l.userId || '')).filter(Boolean))];
-        const conduct = userIds.length ? await CustomerReport.aggregate([
-            { $match: { userId: { $in: userIds.map(id => new mongoose.Types.ObjectId(id)) }, status: 'Confirmed' } },
-            { $group: { _id: '$userId', reports: { $sum: 1 }, vendors: { $addToSet: '$vendorId' }, issues: { $push: '$issues' } } }
-        ]) : [];
-        const conductByUser = new Map(conduct.map(c => {
-            const counts = {};
-            for (const i of c.issues.flat()) counts[i] = (counts[i] || 0) + 1;
-            const topIssue = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-            return [String(c._id), { reports: c.reports, vendors: c.vendors.length, topIssue }];
-        }));
-
-        res.status(200).json({
-            success: true,
-            data: leads.map(l => {
-                const out = sanitizeLeadForVendor(l);
-                const summary = conductByUser.get(String(l.userId?._id || l.userId || ''));
-                return summary ? { ...out, customerConduct: summary } : out;
-            })
-        });
+        const leads = await loadLeadsForVendor(req.vendor.id);
+        res.status(200).json({ success: true, data: leads.map(l => l.lead) });
     } catch (err) {
         next(err);
     }
@@ -778,6 +785,7 @@ exports.updateLeadStatus = async (req, res, next) => {
         }
 
         if (status) {
+            if (status !== existingLead.status) existingLead.statusHistory.push({ status, by: 'vendor' });
             existingLead.status = status;
         }
         if (isImportant !== undefined) {
@@ -899,6 +907,43 @@ exports.getBookingById = async (req, res, next) => {
     }
 };
 
+// Whether the vendor already has another confirmed event on this booking's date
+async function hasDateConflict(booking) {
+    const startOfDay = new Date(booking.eventDate);
+    startOfDay.setUTCHours(0, 0, 0, 0);
+    const endOfDay = new Date(booking.eventDate);
+    endOfDay.setUTCHours(23, 59, 59, 999);
+    return Boolean(await Booking.exists({
+        _id: { $ne: booking._id },
+        vendorId: booking.vendorId,
+        eventDate: { $gte: startOfDay, $lte: endOfDay },
+        status: { $in: ['Confirmed', 'In Progress'] }
+    }));
+}
+
+// Tells the customer their booking was confirmed or completed
+async function notifyBookingStatus(booking, status) {
+    if (!booking.userId) return;
+    const date = new Date(booking.eventDate).toLocaleDateString('en-IN');
+    try {
+        const { notifyAndLogActivity } = require('../../services/notification.service');
+        await notifyAndLogActivity({
+            userId: booking.userId,
+            notificationTitle: status === 'Confirmed' ? 'Booking Confirmed' : 'Booking Completed',
+            notificationMessage: status === 'Confirmed'
+                ? `Your booking for ${date} has been confirmed by the vendor. Your customer ID is ${booking.customerId}.`
+                : `Your booking for ${date} has been marked completed. You can now leave a review.`,
+            notificationType: 'booking',
+            activityType: status === 'Confirmed' ? 'booking_confirmed' : 'booking_completed',
+            activityTitle: status === 'Confirmed' ? 'Booking Confirmed' : 'Booking Completed',
+            activityMessage: `Booking status changed to ${status} by the vendor.`,
+            entityType: 'Booking',
+            entityId: booking._id,
+            eventKey: `booking_${status.toLowerCase()}_${booking._id}`
+        });
+    } catch (_) { /* notification is best effort */ }
+}
+
 // @desc    Update booking status
 // @route   PUT /api/vendor/bookings/:id/status
 // @access  Private
@@ -930,12 +975,15 @@ exports.updateBookingStatus = async (req, res, next) => {
 
         // If vendor is cancelling the booking, invoke the centralized canonical cancel/refund service
         if (status === 'Cancelled') {
+            if (String(reason || '').trim().length < 3) {
+                return res.status(400).json({ success: false, message: 'Please give the reason for cancelling this booking' });
+            }
             const { cancelAndRefundBooking } = require('../../services/settlement.service');
             const result = await cancelAndRefundBooking({
                 bookingId: booking._id,
                 cancelledBy: 'Vendor',
                 actorId: req.vendor.id,
-                reason: reason || 'Cancelled by vendor'
+                reason: String(reason).trim().slice(0, 500)
             });
 
             if (!result.success) {
@@ -980,18 +1028,16 @@ exports.updateBookingStatus = async (req, res, next) => {
                     message: 'The 7-day window for the advance has passed. Share a new quotation with the customer.'
                 });
             }
-
-            const startOfDay = new Date(booking.eventDate);
-            startOfDay.setUTCHours(0, 0, 0, 0);
-            const endOfDay = new Date(booking.eventDate);
-            endOfDay.setUTCHours(23, 59, 59, 999);
-            const conflictingBooking = await Booking.findOne({
-                _id: { $ne: booking._id },
-                vendorId: req.vendor.id,
-                eventDate: { $gte: startOfDay, $lte: endOfDay },
-                status: { $in: ['Confirmed', 'In Progress'] }
-            });
-            if (conflictingBooking) {
+            // A booking is confirmed once the advance is paid
+            const advance = Number(booking.advancePaymentRequired) || 0;
+            const payments = await Payment.find({ bookingId: booking._id }).lean();
+            if (advance > 0 && reconcileBookingPayments(booking, payments).paidAmount < advance) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Record the advance of ₹${advance.toLocaleString('en-IN')} first. The booking is confirmed as soon as it is recorded.`
+                });
+            }
+            if (await hasDateConflict(booking)) {
                 return res.status(409).json({
                     success: false,
                     message: 'You already have a confirmed booking on this date'
@@ -1011,25 +1057,7 @@ exports.updateBookingStatus = async (req, res, next) => {
         booking.status = status;
         await booking.save();
 
-        if (booking.userId && (status === 'Confirmed' || status === 'Completed')) {
-            try {
-                const { notifyAndLogActivity } = require('../../services/notification.service');
-                await notifyAndLogActivity({
-                    userId: booking.userId,
-                    notificationTitle: status === 'Confirmed' ? 'Booking Confirmed' : 'Booking Completed',
-                    notificationMessage: status === 'Confirmed'
-                        ? `Your booking for ${new Date(booking.eventDate).toLocaleDateString('en-IN')} has been confirmed by the vendor.`
-                        : `Your booking for ${new Date(booking.eventDate).toLocaleDateString('en-IN')} has been marked completed. You can now leave a review.`,
-                    notificationType: 'booking',
-                    activityType: status === 'Confirmed' ? 'booking_confirmed' : 'booking_completed',
-                    activityTitle: status === 'Confirmed' ? 'Booking Confirmed' : 'Booking Completed',
-                    activityMessage: `Booking status changed to ${status} by the vendor.`,
-                    entityType: 'Booking',
-                    entityId: booking._id,
-                    eventKey: `booking_${status.toLowerCase()}_${booking._id}`
-                });
-            } catch (_) { /* notification is best effort */ }
-        }
+        if (status === 'Confirmed' || status === 'Completed') await notifyBookingStatus(booking, status);
 
         // Auto-settle earnings to available balance when booking is marked Completed
         if (status === 'Completed') {
@@ -1166,7 +1194,20 @@ exports.addBookingPaymentEntry = async (req, res, next) => {
             note: typeof req.body.note === 'string' ? req.body.note.trim().slice(0, 300) : ''
         });
         syncBookingPaymentFields(booking);
+
+        // The booking is confirmed once the advance is paid
+        let message = 'Payment recorded';
+        const advance = Number(booking.advancePaymentRequired) || 0;
+        const advancePaid = booking.status === 'Pending' && recordedTotal(booking) >= advance;
+        const conflict = advancePaid && await hasDateConflict(booking);
+        if (advancePaid && !conflict) booking.status = 'Confirmed';
         await booking.save();
+        if (conflict) {
+            message = 'Payment recorded. The booking is not confirmed because you already have a confirmed booking on this date.';
+        } else if (advancePaid) {
+            message = `Advance received. Booking confirmed with customer ID ${booking.customerId}`;
+            await notifyBookingStatus(booking, 'Confirmed');
+        }
 
         if (booking.userId) {
             try {
@@ -1185,7 +1226,7 @@ exports.addBookingPaymentEntry = async (req, res, next) => {
             } catch (_) { /* notification is best effort */ }
         }
 
-        await respondWithBooking(res, booking, 'Payment recorded');
+        await respondWithBooking(res, booking, message);
     } catch (err) {
         next(err);
     }
@@ -1758,7 +1799,11 @@ const notifyUserQuoteSent = async (quote, vendor) => {
         await notifyAndLogActivity({
             userId: quote.userId,
             notificationTitle: 'New Quotation Received',
-            notificationMessage: `${vendorName} sent you a quotation for ₹${amount}.`,
+            notificationMessage: `${vendorName} sent you a quotation for ₹${amount}. It is valid for one week only; after that the price may change or remain the same, based on market conditions.`,
+            customLink: `/user/quotes?quote=${quote._id}`,
+            popup: true,
+            vendorId: quote.vendorId,
+            leadId: quote.leadId,
             notificationType: 'quote',
             activityType: 'quote_received',
             activityTitle: 'Quotation Received',

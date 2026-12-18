@@ -4,6 +4,8 @@ import { useVendorState } from '../useVendorState';
 import { vendorApi } from '../vendorApi';
 import Icon from '../../../components/ui/Icon';
 import { useDragToScroll } from '../../../hooks/useDragToScroll';
+import { CancelBookingSheet } from '../enquiries/sheets';
+import { WEATHER_ICON } from '../enquiries/helpers';
 
 /* ─── Config & Constants ────────────────────────────────────────── */
 const EVENT_TYPES = [
@@ -62,6 +64,7 @@ const VendorCalendar = () => {
   const addModalScrollRef                     = useDragToScroll(addModal);
   const [blockModal, setBlockModal]           = useState(false);
   const [selectedEventModal, setSelectedEventModal] = useState(null);
+  const [cancelling, setCancelling]           = useState(null);
   const [isSubmitting, setIsSubmitting]       = useState(false);
   const [toast, setToast]                     = useState(null);
 
@@ -165,7 +168,8 @@ const VendorCalendar = () => {
   const byDate = useMemo(() => {
     const map = {};
     bookings.forEach(b => {
-      if (!b.eventDate) return;
+      // A cancelled booking frees its date
+      if (!b.eventDate || b.status === 'Cancelled') return;
       const dt = new Date(b.eventDate);
       if (isNaN(dt.getTime())) return;
       const key = toDs(dt.getFullYear(), dt.getMonth(), dt.getDate());
@@ -206,7 +210,7 @@ const VendorCalendar = () => {
         eventType: newEvent.eventType,
         services: [newEvent.eventType],
         guestCount: Number(newEvent.guestCount) || 0,
-        totalPrice: Number(newEvent.totalAmount) || 0,
+        totalAmount: Number(newEvent.totalAmount) || 0,
         notes: newEvent.notes.trim(),
         status: 'Confirmed'
       };
@@ -420,23 +424,26 @@ const VendorCalendar = () => {
               const isBlocked = blockedDates.includes(ds);
               const dayEvents = byDate[ds] || [];
               const dayWeather = weatherMap[ds];
+              // Red: booked. Green: available. A booking still waiting for its advance does not hold the date.
+              const isBooked = dayEvents.some(ev => ev.status !== 'Pending');
+              const isFree = !isBooked && !isBlocked && ds >= todayDs;
 
               return (
                 <div
                   key={day}
                   onClick={() => setSelectedDate(ds)}
                   className={`min-h-[85px] sm:min-h-[100px] p-2 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between relative group ${
-                    isSelected
-                      ? 'border-[#7C3AED] ring-2 ring-[#7C3AED]/20 bg-purple-50/40 shadow-sm'
+                    isBooked
+                      ? 'border-red-500 bg-red-200'
                       : isBlocked
-                      ? 'border-rose-200 bg-rose-50/30 hover:border-rose-300'
-                      : dayEvents.length > 0
-                      ? 'border-purple-200 bg-purple-50/20 hover:border-[#7C3AED]/50'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
-                  }`}
+                      ? 'border-slate-300 bg-slate-200'
+                      : isFree
+                      ? 'border-green-500 bg-green-200'
+                      : 'border-slate-200 bg-white'
+                  } ${isSelected ? 'ring-2 ring-slate-900 shadow-sm' : ''}`}
                 >
                   {/* Cell Top Bar: Date Number & Weather/Status */}
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-1">
                     <span
                       className={`text-xs font-black leading-none ${
                         isToday
@@ -452,14 +459,14 @@ const VendorCalendar = () => {
                     {/* Weather Badge if forecast available */}
                     {dayWeather && dayWeather.tempMax !== null && (
                       <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md flex items-center gap-0.5 ${
+                        className={`text-[10px] font-bold px-0.5 sm:px-1.5 py-0.5 rounded-md flex items-center gap-0.5 whitespace-nowrap ${
                           dayWeather.rainfallAlert
                             ? 'bg-amber-100 text-amber-800 font-extrabold'
                             : 'text-slate-500 bg-slate-100'
                         }`}
                         title={dayWeather.alertMessage || dayWeather.condition}
                       >
-                        {dayWeather.icon || '☀️'} {dayWeather.tempMax}°
+                        <span className="hidden sm:inline">{WEATHER_ICON[dayWeather.icon]}</span> {dayWeather.tempMax}°
                       </span>
                     )}
                   </div>
@@ -467,7 +474,7 @@ const VendorCalendar = () => {
                   {/* Cell Body: Event Chips or Blocked Label */}
                   <div className="space-y-1 mt-1 flex-1">
                     {isBlocked && (
-                      <div className="bg-rose-100/90 text-rose-800 text-[10px] font-bold px-1.5 py-0.5 rounded-md truncate">
+                      <div className="bg-white/80 text-slate-700 text-[10px] font-bold px-1.5 py-0.5 rounded-md truncate">
                         🚫 Blocked
                       </div>
                     )}
@@ -507,20 +514,20 @@ const VendorCalendar = () => {
           <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-600">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Legend:</span>
             <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-[#7C3AED]" />
-              <span>Confirmed Booking</span>
+              <span className="h-3 w-3 rounded-full bg-red-500" />
+              <span>Booked</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <span className="h-3 w-3 rounded-full bg-rose-500" />
-              <span>Blocked Date</span>
+              <span className="h-3 w-3 rounded-full bg-green-500" />
+              <span>Available</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-full bg-amber-400" />
-              <span>Rainfall Alert ($\ge 40\%$)</span>
+              <span>Rain chance 40% or more</span>
             </div>
             <div className="flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-full bg-slate-300" />
-              <span>Available Date</span>
+              <span>Blocked by you</span>
             </div>
           </div>
         </div>
@@ -573,7 +580,7 @@ const VendorCalendar = () => {
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="text-2xl">{selectedWeather.icon || '☀️'}</span>
+                    <span className="text-2xl">{WEATHER_ICON[selectedWeather.icon]}</span>
                     <div>
                       <p className="text-xs font-bold capitalize">{selectedWeather.condition}</p>
                       <p className="text-[10px] text-slate-500">
@@ -982,7 +989,7 @@ const VendorCalendar = () => {
               )}
               {selectedEventModal.status !== 'Cancelled' && (
                 <button
-                  onClick={() => handleStatusChange(selectedEventModal._id, 'Cancelled')}
+                  onClick={() => { setCancelling(selectedEventModal); setSelectedEventModal(null); }}
                   className="flex-1 h-10 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 font-bold uppercase tracking-wider text-[11px] transition-all cursor-pointer"
                 >
                   ✕ Cancel Event
@@ -993,6 +1000,8 @@ const VendorCalendar = () => {
         </div>,
         document.body
       )}
+
+      {cancelling && <CancelBookingSheet booking={cancelling} onClose={() => setCancelling(null)} onCancelled={() => fetchCalendarData()} />}
 
       {/* ── Toast Notification ─────────────────────────────── */}
       {toast && (

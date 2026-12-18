@@ -30,6 +30,9 @@ const ENTITY_ROUTES = {
  * @param {string} [params.entityType='General']
  * @param {string|ObjectId} [params.entityId=null]
  * @param {string} [params.customLink=null]
+ * @param {boolean} [params.popup=false] show it as a message pop-up in the customer app
+ * @param {string|ObjectId} [params.vendorId=null] vendor who sent it (read receipts)
+ * @param {string|ObjectId} [params.leadId=null] enquiry it is about
  * @returns {Promise<UserNotification|null>}
  */
 async function createNotification({
@@ -39,7 +42,10 @@ async function createNotification({
   type = 'system',
   entityType = 'General',
   entityId = null,
-  customLink = null
+  customLink = null,
+  popup = false,
+  vendorId = null,
+  leadId = null
 }) {
   try {
     if (!userId || !title || !message) return null;
@@ -80,6 +86,9 @@ async function createNotification({
       entityType,
       entityId,
       link,
+      popup,
+      vendorId,
+      leadId,
       isRead: false
     });
 
@@ -176,7 +185,11 @@ async function notifyAndLogActivity({
   entityType = 'General',
   entityId = null,
   eventKey = null,
-  metadata = {}
+  metadata = {},
+  customLink = null,
+  popup = false,
+  vendorId = null,
+  leadId = null
 }) {
   try {
     const [notif, act] = await Promise.all([
@@ -186,7 +199,11 @@ async function notifyAndLogActivity({
         message: notificationMessage || activityMessage,
         type: notificationType,
         entityType,
-        entityId
+        entityId,
+        customLink,
+        popup,
+        vendorId,
+        leadId
       }),
       recordActivity({
         userId,

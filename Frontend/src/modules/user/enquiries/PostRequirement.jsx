@@ -381,7 +381,7 @@ const PostRequirement = () => {
           <span>If no vendor near my venue accepts, I am fine with vendors from further away. <span className="text-[#8A7987]">Travel charges may apply.</span></span>
         </label>
         <p className="text-[11px] text-[#8A7987]">
-          Vendors see your requirement first. Your phone number stays hidden until you book; we use the verified number on your account ({user?.phone ? `${String(user.phone).slice(0, 2)}******${String(user.phone).slice(-2)}` : 'on file'}).
+          Only the vendor who takes your requirement can call you; your full number is not shown in their list. We use the verified number on your account ({user?.phone ? `${String(user.phone).slice(0, 2)}******${String(user.phone).slice(-2)}` : 'on file'}).
         </p>
       </Section>
 

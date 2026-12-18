@@ -116,6 +116,11 @@ const leadSchema = new mongoose.Schema({
         type: String,
         default: ''
     },
+    // Automatic reminders to the customer (quotation response, advance). The vendor can switch them off.
+    autoFollowUp: {
+        type: Boolean,
+        default: true
+    },
 
     // Dispatch state for system-assigned leads
     dispatch: {

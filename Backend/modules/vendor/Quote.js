@@ -133,6 +133,11 @@ const quoteSchema = new mongoose.Schema({
         type: Date,
         default: Date.now
     },
+    // How often the customer opened the quotation, shown to the vendor
+    openCount: { type: Number, default: 0 },
+    firstOpenedAt: { type: Date, default: null },
+    lastOpenedAt: { type: Date, default: null },
+    opens: [{ type: Date }], // latest 50
     acceptedAt: {
         type: Date,
         default: null

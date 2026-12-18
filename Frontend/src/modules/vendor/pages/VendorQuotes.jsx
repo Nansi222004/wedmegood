@@ -171,6 +171,15 @@ const VendorQuotes = () => {
     }
   }, [location.state, leads, navigate, location.pathname, vendorState?.cancellationPolicyEnabled]);
 
+  // "View quotation" on an enquiry opens it here
+  useEffect(() => {
+    const viewId = location.state?.viewQuoteId;
+    if (!viewId || quotes.length === 0) return;
+    const found = quotes.find(q => q._id === viewId);
+    if (found) setPreviewQuote(found);
+    navigate(location.pathname, { replace: true, state: {} });
+  }, [location.state, location.pathname, quotes, navigate]);
+
   const handleLeadChange = (leadId) => {
     setSelectedLeadId(leadId);
     const found = leads.find(l => l._id === leadId);

@@ -694,6 +694,7 @@ exports.rejectQuote = async (req, res, next) => {
         }
 
         quote.status = 'Rejected';
+        quote.rejectedAt = new Date();
         await quote.save();
 
         if (quote.leadId) {
@@ -773,6 +774,19 @@ exports.getUserQuotePdf = async (req, res, next) => {
             customer: req.user,
             writeStream: res
         });
+    } catch (err) {
+        next(err);
+    }
+};
+
+// @desc    The customer opened the quotation on screen (the vendor sees this as a read receipt)
+// @route   POST /api/user/quotes/:id/opened
+// @access  Private (User)
+exports.markQuoteOpened = async (req, res, next) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quote' });
+        await require('../../services/followUp.service').recordQuoteOpened(req.params.id, req.user._id);
+        res.status(200).json({ success: true });
     } catch (err) {
         next(err);
     }

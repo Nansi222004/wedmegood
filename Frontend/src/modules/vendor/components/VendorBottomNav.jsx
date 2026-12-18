@@ -53,13 +53,13 @@ const VendorBottomNav = ({ isApproved }) => {
   const navigate = useNavigate();
   const { vendorState } = useVendorState();
 
-  // Enquiries still waiting for the vendor (same count as "New Enquiries" on the Leads page)
+  // Enquiries still waiting for the vendor (not contacted yet)
   const leadsCount = (vendorState?.leads || []).filter(l => l.status === 'New' || l.status === 'Accepted').length;
 
   // The dashboard is the home page; the header's Home button opens it from any other page
   const leftItems = [
     { label: 'Chats', to: '/vendor/chat', icon: 'chat' },
-    { label: 'Leads', to: '/vendor/leads', icon: 'image', badge: leadsCount },
+    { label: 'Enquiries', to: '/vendor/leads', icon: 'image', badge: leadsCount },
   ];
 
   const rightItems = [

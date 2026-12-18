@@ -110,7 +110,7 @@ async function fetchForecastData(lat, lon) {
     }
 
     try {
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=auto&forecast_days=14`;
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=14`;
         const data = await fetchJson(url);
         if (data && data.daily && Array.isArray(data.daily.time)) {
             weatherCache.set(cacheKey, { data, timestamp: Date.now() });
@@ -277,8 +277,54 @@ async function getWeatherForMonth(city, yearMonth) {
     return weatherMap;
 }
 
+/** Current conditions and today's forecast for a city, plus the days ahead. */
+async function getWeatherToday(city) {
+    const unavailable = (reason) => ({ available: false, city: city || '', reason });
+    if (!city) return unavailable('Add your city to your profile to see the weather');
+    const coords = await geocodeCity(city);
+    if (!coords) return unavailable(`Weather is not available for "${city}"`);
+    const data = await fetchForecastData(coords.lat, coords.lon);
+    if (!data) return unavailable('The weather service is not available right now');
+
+    const { daily, current } = data;
+    const round = (v) => (typeof v === 'number' ? Math.round(v) : null);
+    const day = (i) => {
+        const wmo = parseWmoCode(daily.weathercode?.[i] ?? 0);
+        return {
+            date: daily.time[i],
+            condition: wmo.condition,
+            icon: wmo.icon,
+            tempMax: round(daily.temperature_2m_max?.[i]),
+            tempMin: round(daily.temperature_2m_min?.[i]),
+            rainChance: daily.precipitation_probability_max?.[i] ?? null,
+            rainMm: daily.precipitation_sum?.[i] ?? null
+        };
+    };
+    const nowWmo = parseWmoCode(current?.weather_code ?? daily.weathercode?.[0] ?? 0);
+    return {
+        available: true,
+        city,
+        now: {
+            condition: nowWmo.condition,
+            icon: nowWmo.icon,
+            temp: round(current?.temperature_2m),
+            feelsLike: round(current?.apparent_temperature),
+            humidity: round(current?.relative_humidity_2m),
+            wind: round(current?.wind_speed_10m)
+        },
+        today: {
+            ...day(0),
+            uvIndex: round(daily.uv_index_max?.[0]),
+            sunrise: daily.sunrise?.[0]?.slice(11) || null,
+            sunset: daily.sunset?.[0]?.slice(11) || null
+        },
+        days: daily.time.slice(0, 7).map((_, i) => day(i))
+    };
+}
+
 module.exports = {
     geocodeCity,
+    getWeatherToday,
     getWeatherForDate,
     getWeatherForMonth
 };

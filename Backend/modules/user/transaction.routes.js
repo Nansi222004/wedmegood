@@ -80,6 +80,7 @@ router.get('/quotes/:id/pdf', (req, res) => res.status(403).json({
     success: false,
     message: 'Quotations can be viewed in the app but not downloaded'
 }));
+router.post('/quotes/:id/opened', require('./quote.controller').markQuoteOpened);
 router.put('/quotes/:id/accept', acceptQuote);
 router.put('/quotes/:id/reject', rejectQuote);
 router.put('/quotes/:id/request-revision', require('./quote.controller').requestRevision);

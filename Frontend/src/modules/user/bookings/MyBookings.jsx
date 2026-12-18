@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTheme } from '../../../hooks/useTheme';
 import { useAuth } from '../../../contexts/AuthContext';
 import Icon from '../../../components/ui/Icon';
@@ -49,6 +49,23 @@ const MyBookings = ({ initialTab = 'quotes' }) => {
 
   // Master-detail view for Quotation Details matching Screenshot 3 Right
   const [selectedQuoteForDetails, setSelectedQuoteForDetails] = useState(null);
+
+  // Read receipt for the vendor
+  const openedQuoteId = selectedQuoteForDetails?.quote?._id;
+  useEffect(() => {
+    if (openedQuoteId) userApi.markQuoteOpened(openedQuoteId).catch(() => {});
+  }, [openedQuoteId]);
+
+  // A message or notification about a quotation opens that quotation (/user/quotes?quote=id)
+  const [params, setParams] = useSearchParams();
+  const linkedQuoteId = params.get('quote');
+  useEffect(() => {
+    if (!linkedQuoteId || loading) return;
+    const quote = quotes.find(q => q._id === linkedQuoteId);
+    const leadId = quote && (quote.leadId?._id || quote.leadId);
+    if (quote) setSelectedQuoteForDetails({ quote, inquiry: inquiries.find(i => i._id === leadId) });
+    setParams({}, { replace: true });
+  }, [linkedQuoteId, loading, quotes, inquiries, setParams]);
 
   const loadData = async () => {
     setLoading(true);

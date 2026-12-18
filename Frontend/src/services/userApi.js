@@ -271,6 +271,11 @@ export const userApi = {
     return request(`/user/quotes/${id}`, { method: 'GET' });
   },
 
+  // Tells the vendor the quotation was opened
+  markQuoteOpened: async (quoteId) => {
+    return request(`/user/quotes/${quoteId}/opened`, { method: 'POST' });
+  },
+
   acceptQuote: async (quoteId, { acceptTerms = false } = {}) => {
     return request(`/user/quotes/${quoteId}/accept`, {
       method: 'PUT',
@@ -859,6 +864,15 @@ export const userApi = {
 
   getUnreadNotificationCount: async () => {
     return request('/user/notifications/unread-count', { method: 'GET' });
+  },
+
+  // Messages from vendors that appear as a pop-up, each shown once
+  getPopupMessages: async () => {
+    return request('/user/notifications/popups', { method: 'GET' });
+  },
+
+  markMessagePopped: async (notificationId) => {
+    return request(`/user/notifications/${notificationId}/popped`, { method: 'PUT' });
   },
 
   markNotificationRead: async (notificationId) => {

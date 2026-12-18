@@ -185,7 +185,7 @@ const DailyBrief = () => {
           {tomorrow.gatePassesDue > 0 && <p className="text-amber-700 font-semibold">{tomorrow.gatePassesDue} gate pass return(s) due</p>}
         </Panel>
 
-        <Panel title={`Leads needing you (${leadCount})`} to="/vendor/leads">
+        <Panel title={`Enquiries needing you (${leadCount})`} to="/vendor/leads">
           {leadCount === 0 && <Empty>Nothing waiting.</Empty>}
           {leads.pendingOffers > 0 && <p className="font-bold text-rose-600">{leads.pendingOffers} new offer(s) to accept or decline</p>}
           {leads.needReply.slice(0, 3).map(l => (

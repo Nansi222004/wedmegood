@@ -8,6 +8,8 @@ import { ToastProvider } from './components/ui/Toast';
 import AppRouter from './router/index.jsx';
 import UserSplashScreen from './components/common/UserSplashScreen';
 import PushNotificationManager from './components/common/PushNotificationManager';
+import MessagePopup from './components/common/MessagePopup';
+import ScreenGuard from './components/common/ScreenGuard';
 import './App.css';
 
 // Below Tailwind's md breakpoint
@@ -45,6 +47,8 @@ function App() {
                     <UserSplashScreen onComplete={handleSplashComplete} />
                   )}
                   <PushNotificationManager />
+                  <MessagePopup />
+                  <ScreenGuard />
                   <AppRouter />
                 </div>
               </BrowserRouter>

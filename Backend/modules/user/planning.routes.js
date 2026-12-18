@@ -152,6 +152,8 @@ router.get('/weather', planningDashboardController.getWeather);
 const notificationController = require('./notification.controller');
 router.get('/notifications', notificationController.getUserNotifications);
 router.get('/notifications/unread-count', notificationController.getUnreadNotificationCount);
+router.get('/notifications/popups', notificationController.getPopups);
+router.put('/notifications/:id/popped', notificationController.markPopped);
 router.put('/notifications/read-all', notificationController.markAllNotificationsRead);
 router.put('/notifications/:id/read', notificationController.markNotificationRead);
 router.get('/activities', notificationController.getUserActivities);

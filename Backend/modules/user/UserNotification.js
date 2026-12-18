@@ -47,6 +47,26 @@ const userNotificationSchema = new mongoose.Schema({
   readAt: {
     type: Date,
     default: null
+  },
+  // Shown as a message pop-up in the customer app; poppedAt is when it appeared on screen
+  popup: {
+    type: Boolean,
+    default: false
+  },
+  poppedAt: {
+    type: Date,
+    default: null
+  },
+  // Messages a vendor sent about an enquiry: lets that vendor see when theirs was opened
+  vendorId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Vendor',
+    default: null
+  },
+  leadId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Lead',
+    default: null
   }
 }, {
   timestamps: true
@@ -54,5 +74,6 @@ const userNotificationSchema = new mongoose.Schema({
 
 userNotificationSchema.index({ userId: 1, isRead: 1, createdAt: -1 });
 userNotificationSchema.index({ userId: 1, createdAt: -1 });
+userNotificationSchema.index({ vendorId: 1, leadId: 1 });
 
 module.exports = mongoose.models.UserNotification || mongoose.model('UserNotification', userNotificationSchema);

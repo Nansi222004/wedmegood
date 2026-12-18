@@ -3,7 +3,7 @@
 // actually works (quotations, cancellation, private photos, reports...), so change them together
 // with the product.
 
-export const LAST_UPDATED = '22 October 2026';
+export const LAST_UPDATED = '16 December 2026';
 
 const SUPPORT_LINE = 'Write to admin.utsavo@gmail.com using the contact section at the end of this page.';
 
@@ -39,7 +39,7 @@ export const USER_PRIVACY = {
     {
       heading: 'What vendors can see about you',
       items: [
-        'The vendor offered or assigned to your requirement sees what you posted for that service. Your phone number is partly hidden until a booking is made; until then you talk through the in-app chat.',
+        'The vendor offered or assigned to your requirement sees what you posted for that service. The vendor assigned to your requirement can call you about it. Your number is partly hidden in their list and is given to them only when they tap Call; each call is recorded with its date and time. The vendor also sees when you opened their quotation and messages.',
         'Your reference photos and videos are private. They are never public links. Only the assigned vendor can open them, they are watermarked, and each view is logged. The vendor loses access when the requirement moves to another vendor, is closed or cancelled, and in any case 30 days after your event.',
         'After a booking, the vendor receives the contact details needed to deliver your event. Vendor team members see only what their role needs.',
         'Vendors can report how a customer behaved. You are told about such a report and can give your side. Only reports confirmed by the Utsavo team are summarised for other vendors, and never with the name of the vendor who reported.'
@@ -218,7 +218,7 @@ export const VENDOR_PRIVACY = {
     },
     {
       heading: 'Customer information you receive',
-      p: ['Customer details are given to you only to serve their enquiry or booking. You must keep them confidential and not use them for marketing or share them. Before a booking, the phone number is partly hidden. Reference photos and videos are private, watermarked and logged, and your access ends when the lead moves to another vendor, closes or is cancelled, and in any case 30 days after the event. Do not download, screenshot or share them.']
+      p: ['Customer details are given to you only to serve their enquiry or booking. You must keep them confidential and not use them for marketing or share them. The phone number is partly hidden until you tap Call or the booking is made, and each call is recorded. Reference photos and videos are private, watermarked and logged, and your access ends when the lead moves to another vendor, closes or is cancelled, and in any case 30 days after the event. Do not download, screenshot or share them.']
     },
     {
       heading: 'Your team',
